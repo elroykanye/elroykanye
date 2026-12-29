@@ -1,3 +1,4 @@
+import { blogListing } from "@/lib/blog-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -22,11 +23,11 @@ export async function generateMetadata({
   const { slug } = await params;
   const series = getSeriesBySlug(slug);
   if (!series) return {};
-  return {
-    title: series.name,
-    description: `Every post in the "${series.name}" series.`,
-    alternates: { canonical: `/blog/series/${slug}` },
-  };
+  return blogListing(
+    series.name,
+    `Every post in the "${series.name}" series.`,
+    `/blog/series/${slug}`,
+  );
 }
 
 export default async function SeriesPage({

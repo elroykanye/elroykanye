@@ -1,3 +1,4 @@
+import { blogListing } from "@/lib/blog-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -7,12 +8,11 @@ import Footer from "@/components/Footer";
 import BlogExplorer from "@/components/blog/BlogExplorer";
 import { getSearchIndex, getAllTags, getAllSeries } from "@/lib/blog";
 
-export const metadata: Metadata = {
-  title: "Blog",
-  description:
-    "Notes on building software from Cameroon, backend engineering, and the occasional war story.",
-  alternates: { canonical: "/blog" },
-};
+export const metadata: Metadata = blogListing(
+  "Blog",
+  "Notes on building software from Cameroon, backend engineering, and the occasional war story.",
+  "/blog",
+);
 
 export default function BlogIndex() {
   const docs = getSearchIndex();
