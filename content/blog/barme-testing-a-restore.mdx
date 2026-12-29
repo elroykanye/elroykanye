@@ -1,0 +1,75 @@
+---
+title: "Barme: how do I know I got the right file back?"
+date: "2026-12-29"
+summary: "I can restore a file with the right name and the right size and still give you yesterday’s copy. Here’s how I check what Barme keeps after a crash, and the one thing I’d add to the backup test."
+tags: ["engineering", "rust", "storage", "backups"]
+series: "Engineering"
+order: 5
+---
+
+There’s a file called `a.bin` in one of Barme’s tests. I write 5,000 bytes to it, overwrite it with another 5,000 bytes, back up the store and open the backup somewhere else.
+
+If I gave you the first file back, how would you know?
+
+You could list the files in the backup and everything would look fine. You could go a step further and compare the sizes. Still fine. You’d have to know something about the file you put there the second time.
+
+In [July I wrote about why I built Barme](/blog/barme-content-addressed-object-store) and why I store files by their content. One of the nice things about doing that is that two versions of the same file can live quite happily in the store. Which is also how I can give you a perfectly good file and be completely wrong.
+
+## Both copies can pass an integrity check
+
+Say I upload a photo, crop it and upload it again under the same name. As far as the application is concerned, there’s one photo. It asks for `photos/a.bin` and expects the cropped one.
+
+Barme keeps a pointer, a small file that tells it which object that name currently refers to. If I restore an older copy of the pointer, Barme can fetch the original photo, check its contents against its own hash and tell me everything is fine. And it is, as far as that particular object is concerned.
+
+This is why I like the two very boring values in the [backup test](https://github.com/elroykanye/barme/blob/v1.1.0/crates/barme-engine/tests/backup.rs). The first file is 5,000 copies of the number 1. The second is 5,000 copies of the number 9. After opening the backup, this is what the test asks for.
+
+```rust
+assert_eq!(e.get("photos", "a.bin").unwrap().unwrap(), vec![9u8; 5_000]);
+```
+
+The nice thing about the 9 is that it came from the test. I didn’t ask the store what I was supposed to get back.
+
+## What if the server dies just after I upload?
+
+I’d start with the other end of the request. What did the person uploading the file see?
+
+If you got a successful response and closed your laptop, I can hardly come back tomorrow and ask you to upload the file again because my server restarted.
+
+There’s a small detail in [the code that writes a file](https://github.com/elroykanye/barme/blob/v1.1.0/crates/barme-store/src/lib.rs#L200-L226) that’s easy to miss.
+
+```rust
+tmp.write_all(bytes)?;
+tmp.as_file().sync_all()?;
+tmp.persist(path).map_err(|e| e.error)?;
+sync_dir(dir)?;
+```
+
+I write to a temporary file in the same directory and ask the operating system to flush it to storage. That’s the first sync. Then I rename the file into place. So what’s the second sync for?
+
+The name lives in the directory. On Unix I need to ask the operating system to persist that change too. Otherwise I’ve gone through all the trouble of making sure the contents are on disk and I can still lose the name I need to find them.
+
+There’s a [crash test](https://github.com/elroykanye/barme/blob/v1.1.0/scripts/crash-test.sh) in the repo that does something similar to the 9 in the backup test. Before uploading a file it calculates a SHA-256 checksum, a fingerprint of the contents. When the upload succeeds it records the name and checksum outside Barme. It kills the server, starts it again on the same data directory, downloads the files on that list and compares the checksums.
+
+I’d be careful how much I read into that test. If I kill a process on Linux, Linux is still very much alive. It can finish writing things to disk. Pulling the plug on the machine is a different test altogether.
+
+## The check I’d add
+
+Have a look at the last line of the backup test.
+
+```rust
+assert_eq!(e.keys("photos").unwrap().len(), 2);
+```
+
+There are two keys in `photos`, `a.bin` and `b.bin`. I could lose the entire history of `a.bin` and still have two keys.
+
+So if you asked me whether that test proves you can get the original photo back as well, I’d have to say no. I’d keep the first version’s ID before overwriting it. After opening the backup, I’d ask Barme for [the history of `photos/a.bin`](https://github.com/elroykanye/barme/blob/v1.1.0/crates/barme-engine/src/lib.rs#L701-L721) and check that both versions are there, in order. Then I’d fetch the first one from that list and check its ID against the one I saved, read it back and look for the 1s. Reading the file by name should still give me the 9s.
+
+Why bother with the list when I already have the ID? Because I can fetch an object directly by its ID even if the file has forgotten all about it. How many of you keep a separate list of the IDs of every version of every photo you upload?
+
+The test also closes the engine before copying the directory. If you have a process writing to that directory while you copy it, you’re already doing something different.
+
+I’m using [Barme 1.1.0](https://github.com/elroykanye/barme/releases/tag/v1.1.0) as the reference here. It runs on one node. [Sync is still experimental](https://github.com/elroykanye/barme/blob/v1.1.0/docs/STABILITY.md). None of these checks tells you how much traffic it can handle or keeps your application online when that machine goes down.
+
+If you already have a backup somewhere, pick a file you’ve edited recently. Restore it somewhere else and check for the last change you made. Then see if you can get the version just before that change.
+
+I’m curious how many of us can do the first one and have absolutely no idea how to go about the second.
