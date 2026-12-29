@@ -1,53 +1,70 @@
 ---
 title: "What did you actually test when you said it was done?"
 date: "2026-12-29"
-summary: "A draft can disappear on refresh even when the test for saving it passes. Here’s the difference between testing the function that saves a draft and testing the thing I asked for."
+summary: "You buy 1,000 FCFA of airtime. The app says the transaction failed. MoMo says the money has left your account. If an AI coding agent tells me it fixed the problem, I want to see what happened the second time you tapped Try again."
 tags: ["engineering", "testing", "ai", "open-source"]
 series: "Engineering"
 order: 6
 ---
 
-Say I ask an AI coding agent to make sure I don’t lose what I’ve typed when I refresh a page. It makes the change, runs the tests and tells me everything passed. I go through the diff and find something like this.
+You buy 1,000 FCFA of airtime with Mobile Money. The app says the transaction failed. Just as you’re about to try again, you get an SMS saying the money has left your account.
+
+Now you’re checking your airtime balance, your MoMo balance and your messages to figure out what exactly happened to your 1,000 francs.
+
+The part I find funny is that you’re now doing the work the application should have done before telling you the transaction failed.
+
+## Which part failed?
+
+Say I ask an AI coding agent to fix this. It makes a few changes, adds a test for failed payments, runs the tests and tells me it’s done.
+
+I open the test and somewhere near the top I see this.
 
 ```js
-saveDraft("I will be there at 4")
-expect(loadDraft()).toBe("I will be there at 4")
+momo.declineNextPayment()
 ```
 
-I have a small problem with this test. Where did anybody refresh the page?
+Well, if MoMo declined the payment, where did my 1,000 francs go?
 
-For all I know, `saveDraft` puts the text in a variable and `loadDraft` reads it right back. The test will pass every single time. Refresh the page and the variable goes with it.
+In the case I’m interested in, the payment went through. Somewhere between MoMo taking the money and the app getting a response, the connection dropped. As far as the app knows, it asked for money and nobody answered.
 
-Even if the two functions are perfectly fine, I can forget to call one of them from the editor. Same result.
+It’s very easy to miss this when the only thing you read is the name of the test. “Customer can retry a failed airtime purchase” sounds pretty much like what I asked for. I’d probably have called it that myself.
 
-## What I’d ask for
+## The test I’d like to see
 
-I’d open the editor, type something, refresh the page and check what’s in the editor when it comes back. If I’m using Playwright, a tool that lets me drive a browser from code, the interesting part of the test is about this long.
+I’d start with 3,000 francs in a test account. There’s a reason I want more than 1,000 in there. If I give you just enough money for one purchase and your code tries to charge me twice, the second attempt can fail for insufficient funds. I’ll check my balance, see that I was charged once and happily go ahead and merge a bug.
+
+Here’s roughly how I’d write it. The MoMo and airtime services in this example are fakes I control, so I can decide exactly when the connection drops.
 
 ```js
-const editor = page.getByRole("textbox", { name: "Message" })
-await editor.fill("I will be there at 4")
-await page.reload()
-await expect(editor).toHaveValue("I will be there at 4")
+momo.setBalance(3000)
+momo.debitThenDropReplyOnce()
+
+await app.buyAirtime(1000)
+expect(momo.balance()).toBe(2000)
+
+await app.tap("Try again")
+await momo.deliverDelayedConfirmation()
+await app.waitForReceipt()
+await app.finishPendingWork()
+
+expect(momo.debits()).toEqual([1000])
+expect(momo.balance()).toBe(2000)
+expect(airtime.credits()).toEqual([1000])
 ```
 
-This tells me what you see after a refresh. The browser itself can restore form fields, so if I also want to know whether the server has a copy, I’d open the draft in another browser signed in to the same account.
+I’d also check the payment requests MoMo received. Did we ask about the first payment or did we go ahead and ask for another 1,000 francs? If we sent the request again, could MoMo tell it was the same purchase? I wrote about [how I handle retries in payment integrations](/blog/idempotency-keys-payment-integrations) a while ago.
 
-There’s a fairly important detail I left out of the original request. How soon after typing am I allowed to refresh?
+And there’s one more thing I’d try. Buy another 1,000 francs of airtime on purpose, for the same number, immediately afterwards. I’d be quite annoyed if you fixed the first problem by deciding I can only buy airtime once.
 
-If the editor waits half a second after I stop typing before it saves, this test can fail. I could put in a one second delay and make it pass. I’d also have quietly decided on your behalf that losing the last few words is fine.
+That distinction between trying again and buying again is what I’d put in the acceptance criteria, the part of the task where we agree on what the customer should be able to do.
 
-Maybe it is. If the agreement is that your draft is safe once the editor says “Saved”, wait for “Saved” in the test. If the agreement is that you can refresh immediately, leave the test alone and fix the editor.
+As for when I’d consider the work done, I’d want to see the test reproduce the problem on the old code and pass on the fix. I’d also want somebody else to go through it. I’m particularly interested in what they think of my fake MoMo service. If I’ve given it the good sense to ignore duplicate requests without checking whether the real service does the same thing, we’re back where we started.
 
-That’s all I mean by an acceptance criterion. It’s the thing we agree you should be able to do. The definition of done is what we agree has to happen before we close the work. For this change I’d want to see the browser test fail on the old editor, pass on the new one, and have somebody else check that a message I’ve already sent doesn’t come back as a draft the next time I open the page.
+## Which code did we test?
 
-## The part I can’t get from a report
+Suppose the agent ran the test on Monday. On Tuesday somebody changed how the app handles a late confirmation. On Wednesday I’m reviewing the change and the agent sends me Monday’s results.
 
-Suppose the agent comes back with the right test this time. It ran on Monday. On Tuesday somebody changed how the editor loads. On Wednesday I’m looking at a green tick in a report.
-
-Which copy of the editor did we test?
-
-This is one of the problems I’ve been working on in [Vince Gate](https://github.com/elroykanye/vince-gate). In [0.15.2](https://github.com/elroykanye/vince-gate/releases/tag/v0.15.2) there’s a small command that takes a review and its supporting records and compares them with what you expected to receive. Give it a review for a different commit and it rejects it.
+This is one of the problems I’ve been working on in [Vince Gate](https://github.com/elroykanye/vince-gate). In [0.15.2](https://github.com/elroykanye/vince-gate/releases/tag/v0.15.2) there’s a small command that compares a review and its supporting records with what you expected to receive. Give it a review for a different commit and it rejects it.
 
 The more interesting case is what happens when everything matches. The result is `unverified_provenance`, which is a mouthful for “I still don’t know where this came from.”
 
@@ -57,6 +74,6 @@ You can try the [example in the repository](https://github.com/elroykanye/vince-
 python3 tests/smoke_portable_cli.py
 ```
 
-The example makes up the records. They agree with each other. Nobody had to open a browser and type “I will be there at 4” for any of that to work.
+The example makes up the records. They agree with each other. You can get that far without running a single payment test.
 
-So I still want to open the actual test run, check the commit it ran against and see what the test did. And for a change this small, by the time I’ve finished reading a long explanation of why my draft should survive a refresh, I could have refreshed the page myself.
+So yes, I still open the test and read it. And in this particular case, one of the first things I’d want to know is how much money was in the account.
