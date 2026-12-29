@@ -68,12 +68,14 @@ This is one of the problems I’ve been working on in [Vince Gate](https://githu
 
 The more interesting case is what happens when everything matches. The result is `unverified_provenance`, which is a mouthful for “I still don’t know where this came from.”
 
-You can try the [example in the repository](https://github.com/elroykanye/vince-gate/blob/v0.15.2/docs/portable-handoff.md) from a checkout of that version.
+Have a look at [the four cases in the example](https://github.com/elroykanye/vince-gate/blob/v0.15.2/tests/smoke_portable_cli.py#L48-L59). The script makes up a review and a set of test results. When the records agree, you get `unverified_provenance`. Change just the commit you expected to receive and you get `candidate_mismatch`. It also checks what happens if evidence is missing or the person who wrote the code claims to have reviewed it.
+
+If you want to run it yourself, open a terminal at the root of the [0.15.2 source tree](https://github.com/elroykanye/vince-gate/tree/v0.15.2) and run
 
 ```sh
 python3 tests/smoke_portable_cli.py
 ```
 
-The example makes up the records. They agree with each other. You can get that far without running a single payment test.
+You’ll see all four results and you still won’t know what happened to my 1,000 francs. The script never ran a payment test.
 
 So yes, I still open the test and read it. And in this particular case, one of the first things I’d want to know is how much money was in the account.

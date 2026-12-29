@@ -1,3 +1,4 @@
+import { blogListing } from "@/lib/blog-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -22,11 +23,11 @@ export async function generateMetadata({
   const { slug } = await params;
   const result = getPostsByTagSlug(slug);
   if (!result) return {};
-  return {
-    title: `Posts tagged "${result.tag}"`,
-    description: `Every post tagged "${result.tag}".`,
-    alternates: { canonical: `/blog/tag/${slug}` },
-  };
+  return blogListing(
+    `Posts tagged "${result.tag}"`,
+    `Every post tagged "${result.tag}".`,
+    `/blog/tag/${slug}`,
+  );
 }
 
 export default async function TagPage({
